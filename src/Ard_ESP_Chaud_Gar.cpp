@@ -5,7 +5,7 @@ TODO :
 A compiler pour une firebeetle esp32-C6 ou uPesy vroom
 Avantages Platformio : Ifdef, intellisense, temps compil, backtrace
 
-v1.11 03/2026 Bug Text, getlocaltime timeout, pin port série, pullup rtc_gpio_Veille
+v1.11 03/2026 Bug Text, getlocaltime timeout, pin port série, pullup rtc_gpio_Veille, Cout_Veille
 v1.10 03/2026 transfert Platformio
 v1.9 03/2026 heure d'été, marche/arret depuis, 
 v1.8 02/2026 PPE prochaine periode, rechargement consigne apres annul forcage,
@@ -113,7 +113,18 @@ extern "C" {
   // #include "esp_rom/rtc.h"  // si tu le réactives
 }
 
-
+#include "esp_camera.h"
+#include <Wire.h>
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "esp_camera.h"
+#include "img_converters.h"
+#include "fb_gfx.h"
+#include "esp32-hal-ledc.h"
+#include "sdkconfig.h"
+#include "i2c.h"
+#include "FS.h"
+#include "SD_MMC.h"
 
 uint8_t err_wifi_repet;  // permet de resetter si le wifi ne se rétablit pas au bout de 4 jours
 
@@ -308,6 +319,7 @@ AsyncWebServer server(80);
 uint8_t cycle24h;
 float  tempI_moy24h=0, tempE_moy24h=0, cout_moy24h=0;
 uint8_t cpt24_Tint=0, cpt24_Text=0,  cpt24_Cout=0;
+uint8_t TextV=0, CoutV=0;   
 
 #define DEBOUNCE_INTERVAL 300  // Temps anti-rebond en ms
 #define VALIDATION_COUNT 10  // Nombre de lectures consécutives pour valider un changement
@@ -958,10 +970,15 @@ void taskHandler(void *parameter) {
                   uint8_t tempI=1, tempE=1, Cout=1;
                   if (cpt24_Tint)  tempI = (uint8_t)(tempI_moy24h/cpt24_Tint*10);
                   if (cpt24_Text)  tempE = (uint8_t)(tempE_moy24h/cpt24_Text*10);
-                  if (cpt24_Cout)  Cout = (uint8_t)(cout_moy24h/cpt24_Cout/4);  // 1000 -> max 250
+                  uint16_t coutM = 1;
+                  if (cpt24_Cout) coutM = cout_moy24h/cpt24_Cout/3;
+                  if (coutM>=255) coutM=255;
+                  Cout = (uint8_t)(coutM);  // 1000 -> max 333
                   if (!tempI) tempI=1;  // permet d'afficher quand meme le point sur le graphique
                   if (!tempE) tempE=1;  // permet d'afficher quand meme le point sur le graphique
                   if (!Cout) Cout=1;  // permet d'afficher quand meme le point sur le graphique
+                  TextV = tempE;
+                  CoutV = Cout;
 
                   //Serial.printf("Temp24h I:%.2f %i E:%.2f %i C:%.2f %i\n\r", tempI_moy24h, cpt24_Tint, tempE_moy24h, cpt24_Text, cout_moy24h, cpt24_Cout);
 
@@ -1084,7 +1101,7 @@ void setup()
   esp_pm_configure(&pm_config);*/
 
   // Optimisation consommation : arrêt Bluetooth
-  btStop();
+  //btStop();
 
   //source_reveil=esp_sleep_get_wakeup_cause();
 
@@ -2870,6 +2887,9 @@ void requete_status(char *json_response, uint8_t socket, uint8_t type)
   }
   p += sprintf(p, "\"DerFct\":%i,", dureeF);
   p += sprintf(p, "\"DerFin\":%i,", dureeA);
+
+  p += sprintf(p, "\"TextV\":%i,", TextV);
+  p += sprintf(p, "\"CoutV\":%i,", CoutV);
 
   uint8_t i;
   // --- Ajout des paramètres de planning (3 programmes maximum) ---

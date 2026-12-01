@@ -6,8 +6,8 @@
 // variables externes
 
 
-//#define ESP_CHAUDIERE      // Rôle principal : gestion de la chaudière
-#define ESP_THERMOMETRE  // Rôle distant : sonde de température
+#define ESP_CHAUDIERE      // Rôle principal : gestion de la chaudière
+//#define ESP_THERMOMETRE  // Rôle distant : sonde de température
 
 // Hardware
 //#define MODE_WT32  // WT32-Eth01 sinon ESP32-CAM ou DOIT ESP32 Devkit V1

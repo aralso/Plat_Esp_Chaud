@@ -378,6 +378,19 @@ const char index_html[] PROGMEM = R"rawliteral(
             </div>
 
             <div class="input-group">
+                <label for="Text_V">Text moy veille :</label>
+                <div class="text">
+                    <span id="TextV" class="default-action"></span> min
+                </div>
+            </div>
+            <div class="input-group">
+                <label for="Cout_V">Cout moy veille :</label>
+                <div class="text">
+                    <span id="CoutV" class="default-action"></span> min
+                </div>
+            </div>
+
+            <div class="input-group">
                 <label for="cy_act">Cycle_actif:</label>
                 <div class="text">
                     <span id="cy_act" class="default-action"></span>
@@ -577,6 +590,8 @@ const char index_html[] PROGMEM = R"rawliteral(
           va_cons: 10,
           cy_cha: 10,
           LRTT:60,
+          TextV:10,
+          CoutV:5,
       };
 
       document.getElementById("va_date").addEventListener("input", function () {
