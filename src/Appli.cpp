@@ -14,17 +14,23 @@
 #include <DHT.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#ifdef Temp_int_HDC1080
+#include <Wire.h>
+#include <ClosedCube_HDC1080.h>
+#endif
 
 extern WiFiClient client;
 extern Preferences preferences_nvs;  // Déclaration externe
 
 void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len);
 
-#if defined(ARDUINO_ARCH_ESP32) && defined(WIFI_TX_INFO_T)
-void OnDataSent(const wifi_tx_info_t* info, esp_now_send_status_t status);
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  void OnDataSent(const wifi_tx_info_t* info, esp_now_send_status_t status);
 #else
-void OnDataSent(const uint8_t* mac_addr, esp_now_send_status_t status);
+  void OnDataSent(const uint8_t* mac_addr, esp_now_send_status_t status);
 #endif
+
+
 
 uint8_t parseMacString(const char* str, uint8_t mac[6]);
 
@@ -249,6 +255,17 @@ void setup_nvs()
   }
 
   #ifndef ESP_THERMOMETRE
+
+    coeff_kwh = (float)preferences_nvs.getUInt("Coef_k", 0) / 100;
+    if (coeff_kwh < 0.1 || coeff_kwh > 100) {
+      coeff_kwh = 3;
+      preferences_nvs.putUInt("Coef_k", (uint16_t)(coeff_kwh * 100));
+    }
+    cout_kwh = (float)preferences_nvs.getUInt("Cout_k", 0) / 100;
+    if (cout_kwh < 3 || cout_kwh > 60) {
+      cout_kwh = 11;
+      preferences_nvs.putUInt("Cout_k", (uint16_t)(cout_kwh * 100));
+    }
 
     Cons_eco = preferences_nvs.getUChar("CoEc", 0);
 
@@ -633,6 +650,7 @@ void setup_1()
 void setup_2()
 {
   #ifdef ESP_CHAUDIERE
+    readLastLogsG(NB_Val_Graph);
     // Configuration WiFi en mode Station pour ESP-NOW
 
     if ((mode_reseau==13) )
@@ -1337,6 +1355,16 @@ uint8_t requete_GetReg_appli(int reg, float *valeur)
     res = 0;
     *valeur = WIFI_CHANNEL;
   }
+  if (reg == 44)
+  {
+    res = 0;
+    *valeur = coeff_kwh;
+  }
+  if (reg == 45)
+  {
+    res = 0;
+    *valeur = cout_kwh;
+  }
 
   return res;
 }
@@ -1512,6 +1540,18 @@ uint8_t requete_SetReg_appli(int param, float valeurf)
       WIFI_CHANNEL = valeur;
       preferences_nvs.putUChar("WifiC", WIFI_CHANNEL);
     }
+  }
+  if (param == 44 && valeurf >= 0.1 && valeurf <= 100)
+  {
+    res = 0;
+    coeff_kwh = valeurf;
+    preferences_nvs.putUInt("Coef_k", (uint16_t)(coeff_kwh * 100));
+  }
+  if (param == 45 && valeurf >= 3 && valeurf <= 60)
+  {
+    res = 0;
+    cout_kwh = valeurf;
+    preferences_nvs.putUInt("Cout_k", (uint16_t)(cout_kwh * 100));
   }
 
   return res;
@@ -1752,6 +1792,8 @@ void event_mesure_temp()  // toutes les 15 minutes : modif allumage chaudiere
 
     // enregistrement valeur pour graphique
     chaud_marche += chaudiere;
+    cout_moy24h += activ_cycle ? (float)cycle_chaud : (float)chaudiere * 996.0f;
+    cpt24_Cout++;
 
     compteur_graph++;
     if (compteur_graph >= skip_graph)  // 1 valeur sur x
@@ -1768,14 +1810,11 @@ void event_mesure_temp()  // toutes les 15 minutes : modif allumage chaudiere
       if (activ_cycle)
       {
         graphique[0][2] = cycle_chaud/17 + 150;   //0=>150  500=>180
-        cout_moy24h += cycle_chaud;  // 50 à 500
       }
       else   
       {
         graphique[0][2] = (chaud_marche*20)/skip_graph+140;  // 14:arret 16:marche
-        cout_moy24h += (chaud_marche*12)/skip_graph*83;  // 1000
       }
-      cpt24_Cout++;
       chaud_marche = 0;
     }
 

@@ -298,9 +298,8 @@ const char index_html[] PROGMEM = R"rawliteral(
                   let threshold = 120; // distance minimum en pixels
 
                   document.addEventListener("touchstart", function(e) {
-                      if (window.scrollY === 0) {
-                          startY = e.touches[0].pageY;
-                      }
+                      startY = (window.scrollY === 0) ? e.touches[0].pageY : -1;
+                      currentY = startY;
                   }, { passive: true });
 
                   document.addEventListener("touchmove", function(e) {
@@ -308,9 +307,10 @@ const char index_html[] PROGMEM = R"rawliteral(
                   }, { passive: true });
 
                   document.addEventListener("touchend", function() {
-                      if (window.scrollY === 0 && currentY - startY > threshold) {
+                      if (startY >= 0 && window.scrollY === 0 && currentY - startY > threshold) {
                           location.reload(true); // recharge complet
                       }
+                      startY = -1;
                   });
 
 
@@ -380,13 +380,19 @@ const char index_html[] PROGMEM = R"rawliteral(
             <div class="input-group">
                 <label for="Text_V">Text moy veille :</label>
                 <div class="text">
-                    <span id="TextV" class="default-action"></span> min
+                    <span id="TextV" class="default-action"></span> °C
                 </div>
             </div>
             <div class="input-group">
-                <label for="Cout_V">Cout moy veille :</label>
+                <label for="Cout_V">Cout de la veille :</label>
                 <div class="text">
-                    <span id="CoutV" class="default-action"></span> min
+                  <span id="CoutV" class="default-action"></span> €
+                </div>
+              </div>
+              <div class="input-group">
+                <label for="Cout_J">Cout du jour :</label>
+                <div class="text">
+                  <span id="CoutJ" class="default-action"></span> €
                 </div>
             </div>
 
@@ -459,7 +465,9 @@ const char index_html[] PROGMEM = R"rawliteral(
                   11 : consigne économie<br>
                   12 : temps éveillé (sec) (sonde)<br>
                   41 : canal wifi <br>
-                  42 : canal wifi prérentiel (sonde)<brW
+                  42 : canal wifi prérentiel (sonde)<br>
+                  44 : coeff pour kwh<br>
+                  45 : cout du kwh<br>
                   <br>
 
               <div class="input-group" id="set-regT-group">
@@ -591,7 +599,8 @@ const char index_html[] PROGMEM = R"rawliteral(
           cy_cha: 10,
           LRTT:60,
           TextV:10,
-          CoutV:5,
+          CoutV:10,
+          CoutJ:10,
       };
 
       document.getElementById("va_date").addEventListener("input", function () {

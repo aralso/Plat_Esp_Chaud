@@ -266,6 +266,25 @@ Preferences preferences_nvs;
 uint8_t activePage=0;  // 0: non defini  1 ou 2
 uint16_t activeIndex=0;  // 0:non défini
 
+#define PAGE_SIZEG 4096
+#define LOG_ENTRY_SIZEG 16
+#define NB_ENTRYG 255
+
+uint8_t activePageG = 0;
+uint16_t activeIndexG = 0;
+const esp_partition_t* logPartitionG = nullptr;
+
+typedef struct __attribute__((packed)) {
+  uint32_t timestamp;
+  uint8_t code;
+  uint16_t c1;
+  uint16_t c2;
+  uint16_t c3;
+  uint8_t reste8;
+  uint32_t reste32;
+} LogEntryG;
+
+static_assert(sizeof(LogEntryG) == LOG_ENTRY_SIZEG, "Invalid graphical log entry size");
 
 
 
@@ -312,8 +331,24 @@ AsyncWebServer server(80);
 
 uint8_t cycle24h;
 float  tempI_moy24h=0, tempE_moy24h=0, cout_moy24h=0;
-uint8_t cpt24_Tint=0, cpt24_Text=0,  cpt24_Cout=0;
-uint8_t TextV=0, CoutV=0;   
+float cout_kwh, coeff_kwh;
+uint8_t cpt24_Tint=0, cpt24_Text=0;
+uint32_t cpt24_Cout=0;
+int16_t TextV=0;
+uint16_t CoutV=0;
+
+static uint16_t calcul_cout_jour()
+{
+  if (!cpt24_Cout) return 0;
+
+  float duree_cycle = mode_rapide == 12
+    ? (float)periode_cycle / 60.0f
+    : (float)periode_cycle;
+  float cout = cout_moy24h * (duree_cycle / 15.0f)
+    * coeff_kwh * cout_kwh / 10000.0f;
+  if (cout > 65535.0f) return 65535;
+  return (uint16_t)cout;
+}
 
 #define DEBOUNCE_INTERVAL 300  // Temps anti-rebond en ms
 #define VALIDATION_COUNT 10  // Nombre de lectures consécutives pour valider un changement
@@ -961,18 +996,15 @@ void taskHandler(void *parameter) {
                   err_Heure=0;
 
                   // graphique des temperatures quotidiennes
-                  uint8_t tempI=1, tempE=1, Cout=1;
-                  if (cpt24_Tint)  tempI = (uint8_t)(tempI_moy24h/cpt24_Tint*10);
-                  if (cpt24_Text)  tempE = (uint8_t)(tempE_moy24h/cpt24_Text*10);
-                  uint16_t coutM = 1;
-                  if (cpt24_Cout) coutM = cout_moy24h/cpt24_Cout/3;
-                  if (coutM>=255) coutM=255;
-                  Cout = (uint8_t)(coutM);  // 1000 -> max 333
+                  int16_t tempI=1, tempE=1;
+                  uint16_t Cout=calcul_cout_jour();
+                  if (cpt24_Tint)  tempI = (int16_t)(tempI_moy24h/cpt24_Tint*10);
+                  if (cpt24_Text)  tempE = (int16_t)(tempE_moy24h/cpt24_Text*10);
                   if (!tempI) tempI=1;  // permet d'afficher quand meme le point sur le graphique
                   if (!tempE) tempE=1;  // permet d'afficher quand meme le point sur le graphique
+                  CoutV = Cout;
                   if (!Cout) Cout=1;  // permet d'afficher quand meme le point sur le graphique
                   TextV = tempE;
-                  CoutV = Cout;
 
                   //Serial.printf("Temp24h I:%.2f %i E:%.2f %i C:%.2f %i\n\r", tempI_moy24h, cpt24_Tint, tempE_moy24h, cpt24_Text, cout_moy24h, cpt24_Cout);
 
@@ -992,6 +1024,7 @@ void taskHandler(void *parameter) {
                   graphique[0][3] = tempI;
                   graphique[0][4] = tempE;
                   graphique[0][5] = Cout;  
+                  writeLogG('G', tempI, tempE, Cout);
 
                   break;
                 }
@@ -1095,7 +1128,7 @@ void setup()
   esp_pm_configure(&pm_config);*/
 
   // Optimisation consommation : arrêt Bluetooth
-  //btStop();
+  btStop();
 
   //source_reveil=esp_sleep_get_wakeup_cause();
 
@@ -1397,6 +1430,9 @@ void setup()
       readLastLogsBinary((uint8_t*)buffer_dmp, 10);  
       delay(200);
     #endif
+
+  logPartitionG = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, (esp_partition_subtype_t)0x98, "log_flashG");
+  if (!logPartitionG) Serial.println("Partition 'log_flashG' non trouvée !");
 
 
   // -------------   Configuration des timers FreeRTOS (max 49 jours)   --------------------
@@ -2884,6 +2920,8 @@ void requete_status(char *json_response, uint8_t socket, uint8_t type)
 
   p += sprintf(p, "\"TextV\":%i,", TextV);
   p += sprintf(p, "\"CoutV\":%i,", CoutV);
+  uint16_t CoutJ = calcul_cout_jour();
+  p += sprintf(p, "\"CoutJ\":%i,", CoutJ);
 
   uint8_t i;
   // --- Ajout des paramètres de planning (3 programmes maximum) ---
@@ -3483,6 +3521,96 @@ int readLastLogsBinary(uint8_t *buffer, int nombre)
     Serial.printf("nb:%i\n\r",i);
   }
   return i;
+}
+
+static bool initGraphLog()
+{
+  if (!logPartitionG || logPartitionG->size < 2 * PAGE_SIZEG) return false;
+  uint8_t flags[2];
+  if (esp_partition_read(logPartitionG, 0, &flags[0], 1) != ESP_OK ||
+      esp_partition_read(logPartitionG, PAGE_SIZEG, &flags[1], 1) != ESP_OK) return false;
+
+  uint8_t page;
+  if (flags[0] == 1) page = 1;
+  else if (flags[1] == 1) page = 2;
+  else {
+    if (flags[0] != 0xFF || flags[1] != 0xFF) {
+      if (esp_partition_erase_range(logPartitionG, 0, PAGE_SIZEG) != ESP_OK) return false;
+    }
+    uint8_t active = 1;
+    if (esp_partition_write(logPartitionG, 0, &active, 1) != ESP_OK) return false;
+    activePageG = 1;
+    activeIndexG = 1;
+    return true;
+  }
+
+  uint16_t index;
+  for (index = 1; index < NB_ENTRYG; ++index) {
+    uint32_t timestamp;
+    size_t addr = (page - 1) * PAGE_SIZEG + index * LOG_ENTRY_SIZEG;
+    if (esp_partition_read(logPartitionG, addr, &timestamp, sizeof(timestamp)) != ESP_OK) return false;
+    if (timestamp == UINT32_MAX) break;
+  }
+  activePageG = page;
+  activeIndexG = index;
+  return true;
+}
+
+void writeLogG(uint8_t code, uint16_t c1, uint16_t c2, uint16_t c3)
+{
+  if ((!activePageG || !activeIndexG) && !initGraphLog()) return;
+  if (activeIndexG >= NB_ENTRYG) {
+    uint8_t full = 0;
+    if (esp_partition_write(logPartitionG, (activePageG - 1) * PAGE_SIZEG, &full, 1) != ESP_OK) return;
+    uint8_t nextPage = 3 - activePageG;
+    if (esp_partition_erase_range(logPartitionG, (nextPage - 1) * PAGE_SIZEG, PAGE_SIZEG) != ESP_OK) {
+      activePageG = 0;
+      activeIndexG = 0;
+      return;
+    }
+    uint8_t active = 1;
+    if (esp_partition_write(logPartitionG, (nextPage - 1) * PAGE_SIZEG, &active, 1) != ESP_OK) {
+      activePageG = 0;
+      activeIndexG = 0;
+      return;
+    }
+    activePageG = nextPage;
+    activeIndexG = 1;
+  }
+
+  LogEntryG log = {};
+  getLocalTime(&timeinfo, 100);
+  log.timestamp = static_cast<uint32_t>(mktime(&timeinfo));
+  log.code = code;
+  log.c1 = c1;
+  log.c2 = c2;
+  log.c3 = c3;
+  size_t addr = (activePageG - 1) * PAGE_SIZEG + activeIndexG * LOG_ENTRY_SIZEG;
+  if (esp_partition_write(logPartitionG, addr, &log, sizeof(log)) == ESP_OK) ++activeIndexG;
+}
+
+int readLastLogsG(int nombre)
+{
+  if ((!activePageG || !activeIndexG) && !initGraphLog()) return 0;
+  uint8_t page = activePageG;
+  int index = activeIndexG;
+  int count = 0;
+  while (count < nombre && count < NB_Val_Graph) {
+    if (--index < 1) {
+      page = 3 - page;
+      uint8_t flag;
+      if (esp_partition_read(logPartitionG, (page - 1) * PAGE_SIZEG, &flag, 1) != ESP_OK || flag != 0) break;
+      index = NB_ENTRYG - 1;
+    }
+    LogEntryG log;
+    size_t addr = (page - 1) * PAGE_SIZEG + index * LOG_ENTRY_SIZEG;
+    if (esp_partition_read(logPartitionG, addr, &log, sizeof(log)) != ESP_OK || log.timestamp == UINT32_MAX) break;
+    graphique[count][3] = (int16_t)log.c1;
+    graphique[count][4] = (int16_t)log.c2;
+    graphique[count][5] = log.c3;
+    ++count;
+  }
+  return count;
 }
 
 void init_time_ps() 

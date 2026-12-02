@@ -18,7 +18,7 @@
 #ifdef ESP_THERMOMETRE
   #define ESP32_Fire2
   //#define ESP32_uPesy
-  //#define Temp_int_HDC1080  // Capteur I2C HDC1080
+  #define Temp_int_HDC1080  // Capteur I2C HDC1080
   #define MODE_Wifi  // Wifi sinon Ethernet
   //#define Sans_securite
   #define Sans_websocket
@@ -30,7 +30,7 @@
   #define MODE_Wifi  // Wifi sinon Ethernet
   #define Sans_websocket
   //#define Sans_securite
-  //#define WatchDog
+  #define WatchDog
 #endif
 
 
@@ -139,7 +139,7 @@ extern float Vbatt_Th;   // Tension batterie thermomètre
 extern bool Vbatt_Th_I;  // indicateur de réception batt sonde
 
 // ESP32-C6 : pins restant à 0 au reset et au boot : 2, 3, 4, 6, 7, 14
-const int PIN_Chaudiere = 2;
+const int PIN_Chaudiere = 3;
 const int PIN_Text = 36;  //  Text:Entrée analogique 32 à 36 et 39
 #ifdef ESP32_v1
 const int PIN_RXModbus = 16;  // s3:18  devkitv1:16 RO
@@ -292,7 +292,9 @@ extern uint16_t err_Tint, err_Text, err_Heure;
 extern uint8_t chaudiere;
 
 extern float tempI_moy24h, tempE_moy24h, cout_moy24h;
-extern uint8_t cpt24_Tint, cpt24_Text, cpt24_Cout;
+extern float cout_kwh, coeff_kwh;
+extern uint8_t cpt24_Tint, cpt24_Text;
+extern uint32_t cpt24_Cout;
 
 extern char mdp_routeur[];
 extern int16_t graphique[NB_Val_Graph][NB_Graphique];
@@ -310,6 +312,8 @@ extern unsigned long wake_up_time;  // Temps de réveil/dernière activité
 
 void writeLog(uint8_t code, uint8_t c1, uint8_t c2, uint8_t c3,
               const char* message);
+void writeLogG(uint8_t code, uint16_t c1, uint16_t c2, uint16_t c3);
+int readLastLogsG(int nombre);
 void debounceCallback(TimerHandle_t xTimer);
 uint16_t crc16_arc(const uint8_t* data, size_t length);
 void log_erreur(uint8_t code, uint8_t valeur,
