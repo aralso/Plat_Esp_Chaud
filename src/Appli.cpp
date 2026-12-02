@@ -18,9 +18,7 @@
 extern WiFiClient client;
 extern Preferences preferences_nvs;  // Déclaration externe
 
-//void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len);
-void OnDataRecv(const uint8_t *mac, const uint8_t *data, int len);
-//void OnDataRecv(const esp_now_peer_info_t * info, const uint8_t *incomingData, int len);
+void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len);
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(WIFI_TX_INFO_T)
 void OnDataSent(const wifi_tx_info_t* info, esp_now_send_status_t status);
@@ -1811,11 +1809,10 @@ float readBatteryVoltage() {
 
 #ifdef ESP_CHAUDIERE
 // Callback reception ESP-NOW
-void OnDataRecv(const uint8_t *mac, const uint8_t *incomingData, int len) {
-//void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
-//void OnDataRecv(const esp_now_peer_info_t * info, const uint8_t *incomingData, int len) {
+void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
   // 🔍 DIAGNOSTIC: Afficher infos de réception
   Serial.println("\n📥 ========== RECEPTION ESP-NOW ==========");
+  const uint8_t *mac = info->src_addr;
   for (int i = 0; i < 6; i++) {
         Serial.printf("%02X", mac[i]);
         if (i < 5) Serial.print(":");

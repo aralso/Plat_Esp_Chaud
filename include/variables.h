@@ -16,8 +16,8 @@
 //#define ESP32_v1    // DOIT ESP32 DEVKIt V1
 
 #ifdef ESP_THERMOMETRE
-  //#define ESP32_Fire2
-  #define ESP32_uPesy
+  #define ESP32_Fire2
+  //#define ESP32_uPesy
   //#define Temp_int_HDC1080  // Capteur I2C HDC1080
   #define MODE_Wifi  // Wifi sinon Ethernet
   //#define Sans_securite
@@ -25,8 +25,8 @@
 #endif
 
 #ifdef ESP_CHAUDIERE  // Chaudiere
-  #define ESP32_uPesy
-  //#define ESP32_Fire2
+  //#define ESP32_uPesy
+  #define ESP32_Fire2
   #define MODE_Wifi  // Wifi sinon Ethernet
   #define Sans_websocket
   //#define Sans_securite

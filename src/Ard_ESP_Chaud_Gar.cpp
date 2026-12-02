@@ -113,18 +113,12 @@ extern "C" {
   // #include "esp_rom/rtc.h"  // si tu le réactives
 }
 
-#include "esp_camera.h"
 #include <Wire.h>
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "esp_camera.h"
-#include "img_converters.h"
-#include "fb_gfx.h"
 #include "esp32-hal-ledc.h"
 #include "sdkconfig.h"
 #include "i2c.h"
-#include "FS.h"
-#include "SD_MMC.h"
 
 uint8_t err_wifi_repet;  // permet de resetter si le wifi ne se rétablit pas au bout de 4 jours
 
