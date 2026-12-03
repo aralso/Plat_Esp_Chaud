@@ -195,7 +195,8 @@ typedef enum {
   EVENT_CYCLE,
   EVENT_UART1,
   EVENT_ACTIV_CHAUD,
-  EVENT_CYCLE_CHAUD
+  EVENT_CYCLE_CHAUD,
+  EVENT_DAILY_CHECK
 } systeme_eve_type_t;
 
 // Structure d'un événement tache sequenceur

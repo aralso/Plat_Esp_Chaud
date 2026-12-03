@@ -81,6 +81,7 @@ static bool eth_connected = false;
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
+#include <esp_sntp.h>
 
 #include "esp_pm.h"
 
@@ -336,6 +337,12 @@ uint8_t cpt24_Tint=0, cpt24_Text=0;
 uint32_t cpt24_Cout=0;
 int16_t TextV=0;
 uint16_t CoutV=0;
+static volatile bool daily_clock_trusted = false;
+static time_t daily_clock_reference = 0;
+static bool daily_schedule_active = false;
+static bool daily_close_pending = false;
+static time_t next_daily_close = 0;
+static uint32_t last_daily_close_date = 0;
 
 static uint16_t calcul_cout_jour()
 {
@@ -348,6 +355,74 @@ static uint16_t calcul_cout_jour()
     * coeff_kwh * cout_kwh / 10000.0f;
   if (cout > 65535.0f) return 65535;
   return (uint16_t)cout;
+}
+
+static uint32_t local_date_key(time_t timestamp)
+{
+  struct tm local_time;
+  if (!localtime_r(&timestamp, &local_time)) return 0;
+  return (uint32_t)(local_time.tm_year + 1900) * 10000
+    + (uint32_t)(local_time.tm_mon + 1) * 100
+    + (uint32_t)local_time.tm_mday;
+}
+
+static time_t next_local_22h(time_t reference, uint32_t last_close_date)
+{
+  struct tm target;
+  if (!localtime_r(&reference, &target)) return 0;
+
+  uint32_t today = local_date_key(reference);
+  target.tm_hour = 22;
+  target.tm_min = 0;
+  target.tm_sec = 0;
+  time_t target_time = mktime(&target);
+  if (target_time == (time_t)-1) return 0;
+
+  if ((reference >= target_time) || (today == last_close_date))
+  {
+    target.tm_mday++;
+    target_time = mktime(&target);
+    if (target_time == (time_t)-1) return 0;
+  }
+  return target_time;
+}
+
+static void verifier_cloture_journaliere()
+{
+  if (!daily_clock_trusted) return;
+
+  if (!daily_schedule_active)
+  {
+    if (xTimerStop(xTimer_24H, 100) != pdPASS)
+    {
+      Serial.println("Erreur : arrêt du timer 24h impossible");
+      return;
+    }
+
+    next_daily_close = next_local_22h(daily_clock_reference,
+                                      last_daily_close_date);
+    if (!next_daily_close)
+    {
+      Serial.println("Erreur : calcul de la prochaine clôture impossible");
+      if (xTimerStart(xTimer_24H, 100) != pdPASS)
+        Serial.println("Erreur : redémarrage du timer 24h impossible");
+      return;
+    }
+    daily_schedule_active = true;
+    Serial.println("Clôture journalière synchronisée : 22h locale");
+  }
+
+  if (!daily_close_pending && time(nullptr) >= next_daily_close)
+  {
+    daily_close_pending = true;
+    systeme_eve_t daily_evt = { EVENT_24H, 1 };
+    if (xQueueSend(eventQueue, &daily_evt, 0) != pdTRUE)
+    {
+      daily_close_pending = false;
+      if (erreur_queue < 5) num_err_queue[erreur_queue] = 3;
+      erreur_queue++;
+    }
+  }
 }
 
 #define DEBOUNCE_INTERVAL 300  // Temps anti-rebond en ms
@@ -541,15 +616,31 @@ void vTimer3minCallback(TimerHandle_t xTimer)
     }
 }
 
-// timeout chaque 24 heures : (ping, keepalive)
+// Repli toutes les 24 heures tant que l'heure n'est pas synchronisée
 void vTimer24HCallback(TimerHandle_t xTimer)
 {
-    systeme_eve_t evt = { EVENT_24H, 0 };  // Exemple : donnée = 123
-    if (xQueueSendFromISR(eventQueue, &evt, NULL) != pdTRUE) 
+    systeme_eve_t evt = { EVENT_24H, 0 };
+    if (xQueueSend(eventQueue, &evt, 0) != pdTRUE)
     {
       if (erreur_queue<5) num_err_queue[erreur_queue]=3;
       erreur_queue++;
     }
+}
+
+void timeSyncNotification(struct timeval *tv)
+{
+  daily_clock_reference = tv ? tv->tv_sec : time(nullptr);
+  daily_clock_trusted = true;
+
+  if (eventQueue)
+  {
+    systeme_eve_t evt = { EVENT_DAILY_CHECK, 0 };
+    if (xQueueSend(eventQueue, &evt, 0) != pdTRUE)
+    {
+      if (erreur_queue<5) num_err_queue[erreur_queue]=3;
+      erreur_queue++;
+    }
+  }
 }
 
 // timeout chaque 15 minutes : cycle
@@ -918,8 +1009,19 @@ void taskHandler(void *parameter) {
                 }
                 break;
 
+                case EVENT_DAILY_CHECK:
+                {
+                  verifier_cloture_journaliere();
+                  break;
+                }
+
                 case EVENT_24H:
                 {
+                  if ((evt.data == 0 && daily_clock_trusted) ||
+                      (evt.data == 1 &&
+                       (!daily_schedule_active || !daily_close_pending)))
+                    break;
+
                   #ifdef WatchDog
                     esp_task_wdt_reset();
                   #endif
@@ -1026,11 +1128,27 @@ void taskHandler(void *parameter) {
                   graphique[0][5] = Cout;  
                   writeLogG('G', tempI, tempE, Cout);
 
+                  if (evt.data == 1)
+                  {
+                    last_daily_close_date = local_date_key(next_daily_close);
+                    daily_close_pending = false;
+                    next_daily_close = next_local_22h(time(nullptr),
+                                                      last_daily_close_date);
+                    if (!next_daily_close)
+                    {
+                      daily_schedule_active = false;
+                      Serial.println("Erreur : calcul de la prochaine clôture impossible");
+                      if (xTimerStart(xTimer_24H, 100) != pdPASS)
+                        Serial.println("Erreur : redémarrage du timer 24h impossible");
+                    }
+                  }
+
                   break;
                 }
 
                 case EVENT_CYCLE:
                   event_mesure_temp();
+                  verifier_cloture_journaliere();
                   break;
 
                 case EVENT_CYCLE_Compresseur:
@@ -1116,6 +1234,17 @@ void setup()
   {
     // RTC valide : hot reset (sortie deepsleep,watchdog, soft reset,..)
     rtc_valid = 1;
+  }
+  if (rtc_valid)
+  {
+    time_t retained_time = time(nullptr);
+    struct tm retained_tm;
+    if (gmtime_r(&retained_time, &retained_tm) && retained_tm.tm_year >= 120)
+    {
+      daily_clock_trusted = true;
+      daily_clock_reference = retained_time;
+      Serial.println("Heure conservée par la RTC : utilisée pour la clôture");
+    }
   }
   init_ram_variables(); // RTC conservé. initialisation de la ram normale (aléatoire)
 
@@ -1445,7 +1574,7 @@ void setup()
   xTimer_3min= xTimerCreate ("3min", (uint32_t)3*60*(1000/portTICK_PERIOD_MS), pdTRUE, (void *) 0, vTimer3minCallback);
   if (xTimer_3min == NULL)  Serial.println("Erreur : timer xTimer_3min non créé !");
 
-  // Timer chaque 24heures
+  // Timer de repli si l'heure ne peut pas être synchronisée
   xTimer_24H= xTimerCreate ("24H", (uint32_t)24*60*60*(1000/portTICK_PERIOD_MS), pdTRUE, (void *) 0, vTimer24HCallback);
   if (xTimer_24H == NULL)  Serial.println("Erreur : timer xTimer_24h non créé !");
 
@@ -1607,6 +1736,7 @@ void setup()
   #endif // wifi
 
   // Configuration du serveur NTP
+    sntp_set_time_sync_notification_cb(timeSyncNotification);
     configTzTime("CET-1CEST,M3.5.0/2,M10.5.0/3", ntpServer);
     //configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
 

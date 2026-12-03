@@ -31,7 +31,6 @@ void OnDataRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len);
 #endif
 
 
-
 uint8_t parseMacString(const char* str, uint8_t mac[6]);
 
 // Variables pour le PID
